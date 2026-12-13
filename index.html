@@ -1,64 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
 	<head>
-<script>
-/* Arquivos grandes divididos em partes pequenas (upload pelo site do GitHub) e o wasm comprimido.
-   Cada parte tem ?v=VERSAO para nunca misturar partes de versoes diferentes em cache. */
-(function () {
-  var CFG = {"index.wasm": {"partes": ["index.wasm.p00", "index.wasm.p01", "index.wasm.p02"], "total": 39514754, "gz": true, "tipo": "application/wasm"}, "index.pck": {"partes": ["index.pck.p00", "index.pck.p01", "index.pck.p02", "index.pck.p03", "index.pck.p04", "index.pck.p05", "index.pck.p06", "index.pck.p07"], "total": 30920148, "gz": false, "tipo": "application/octet-stream"}}, VER = "1797176844", f0 = window.fetch.bind(window);
-  function parte(p) {
-    var url = new URL(p, document.baseURI).href + "?v=" + VER, t = 0;
-    function tentar() {
-      return f0(url, t ? { cache: "reload" } : undefined).then(function (r) {
-        if (!r.ok) throw new Error("HTTP " + r.status);
-        return r;
-      }).catch(function (e) {
-        if (++t < 4) return new Promise(function (ok) { setTimeout(ok, 700 * t); }).then(tentar);
-        throw new Error("Falha ao baixar " + p + " (" + e.message + "). Recarregue a pagina com Ctrl+F5.");
-      });
-    }
-    var pr = tentar();
-    pr.catch(function () {});
-    return pr;
-  }
-  window.fetch = function (entrada, opcoes) {
-    var url = typeof entrada === "string" ? entrada : (entrada && entrada.url) || "";
-    var nome = null;
-    for (var k in CFG) { if (url.split("?")[0].slice(-k.length) === k) nome = k; }
-    if (!nome) return f0(entrada, opcoes);
-    var c = CFG[nome], n = c.partes.length, i = 0, leitor = null, lidos = 0, prox = parte(c.partes[0]);
-    var corpo = new ReadableStream({
-      pull: function (ctl) {
-        function ler() {
-          if (!leitor) {
-            if (i >= n) {
-              if (!c.gz && lidos !== c.total) throw new Error("Arquivo incompleto: " + nome + " (" + lidos + " de " + c.total + " bytes). Recarregue com Ctrl+F5.");
-              ctl.close(); return;
-            }
-            return prox.then(function (r) {
-              leitor = r.body.getReader();
-              i++;
-              if (i < n) prox = parte(c.partes[i]);
-              return ler();
-            });
-          }
-          return leitor.read().then(function (x) {
-            if (x.done) { leitor = null; return ler(); }
-            lidos += x.value.length;
-            ctl.enqueue(x.value);
-          });
-        }
-        return ler();
-      }
-    });
-    if (c.gz) {
-      if (typeof DecompressionStream === "undefined") return Promise.reject(new Error("Navegador antigo: atualize o navegador."));
-      corpo = corpo.pipeThrough(new DecompressionStream("gzip"));
-    }
-    return Promise.resolve(new Response(corpo, { status: 200, headers: { "Content-Type": c.tipo, "Content-Length": String(c.total) } }));
-  };
-})();
-</script>
 		<meta charset="utf-8">
 		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
 		<title>Ciclo virador de vagoes</title>
@@ -169,11 +111,11 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":30920148,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":31006036,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
-(function () {
+function startEngineMain() {
 	const statusOverlay = document.getElementById('status');
 	const statusProgress = document.getElementById('status-progress');
 	const statusNotice = document.getElementById('status-notice');
@@ -271,6 +213,35 @@ const engine = new Engine(GODOT_CONFIG);
 			setStatusMode('hidden');
 		}, displayFailureNotice);
 	}
+}
+
+// index.pck e index.wasm são grandes demais pra subir inteiros no GitHub (upload web tem
+// limite de 25 MB por arquivo), então foram enviados em pedaços e esse service worker
+// remonta eles no navegador antes do motor pedir os arquivos. Na primeira visita precisa
+// recarregar a página uma vez pra ativar o worker; depois disso carrega normal.
+(function () {
+	if (!('serviceWorker' in navigator)) {
+		startEngineMain();
+		return;
+	}
+	if (navigator.serviceWorker.controller) {
+		startEngineMain();
+		return;
+	}
+	navigator.serviceWorker.register('sw.js').then(() => {
+		navigator.serviceWorker.addEventListener('controllerchange', () => {
+			window.location.reload();
+		});
+		// Se por algum motivo não assumir o controle rápido, tenta iniciar mesmo assim.
+		setTimeout(() => {
+			if (!navigator.serviceWorker.controller) {
+				startEngineMain();
+			}
+		}, 3000);
+	}).catch((err) => {
+		console.error('Falha ao registrar service worker:', err);
+		startEngineMain();
+	});
 }());
 		</script>
 	</body>
